@@ -101,6 +101,7 @@ pub enum EventType {
     IconStatusChange(ui::IconStatusChangeEvent),
     DisplaySecureInputTroubleshoot,
     ShowConfigFolder,
+    ShowConfigManager,
     ShowSearchBar,
     ShowText(ui::ShowTextEvent),
     ShowLogs,

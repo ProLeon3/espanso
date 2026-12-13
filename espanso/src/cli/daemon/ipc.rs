@@ -17,7 +17,7 @@
  * along with espanso.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use std::path::Path;
+use std::cell::RefCell;
 
 use anyhow::Result;
 use crossbeam::channel::Sender;
@@ -26,14 +26,25 @@ use log::{error, warn};
 
 use crate::{exit_code::DAEMON_SUCCESS, ipc::IPCEvent};
 
-pub fn initialize_and_spawn(runtime_dir: &Path, exit_notify: Sender<i32>) -> Result<()> {
-    let server = crate::ipc::create_daemon_ipc_server(runtime_dir)?;
+pub fn initialize_and_spawn(paths: &crate::path::Paths, exit_notify: Sender<i32>) -> Result<()> {
+    let server = crate::ipc::create_daemon_ipc_server(&paths.runtime)?;
+    let config = paths.config.clone();
 
     std::thread::Builder::new()
         .name("daemon-ipc-handler".to_string())
         .spawn(move || {
+            // 首次点击才监听端口，后续点击复用同一服务。
+            let manager = RefCell::new(None);
             server
                 .run(Box::new(move |event| match event {
+                    IPCEvent::OpenConfigManager => {
+                        if let Err(err) =
+                            crate::cli::manager::open(&config, &mut manager.borrow_mut())
+                        {
+                            error!("无法打开配置管理: {err:#}");
+                        }
+                        EventHandlerResponse::NoResponse
+                    }
                     IPCEvent::Exit => {
                         if let Err(err) = exit_notify.send(DAEMON_SUCCESS) {
                             error!(

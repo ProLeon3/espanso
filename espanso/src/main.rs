@@ -64,6 +64,7 @@ static CLI_HANDLERS: LazyLock<Vec<CliModule>> = LazyLock::new(|| {
     vec![
         cli::path::new(),
         cli::edit::new(),
+        cli::manager::new(),
         cli::launcher::new(),
         cli::log::new(),
         cli::stats::new(),
@@ -143,6 +144,10 @@ fn main() {
             .about("Enable/Disable expansions."))
         .subcommand(SubCommand::with_name("search")
             .about("Open the Espanso's search bar."))
+    )
+    .subcommand(SubCommand::with_name("manager")
+        .about("在本机浏览器中管理 Espanso 配置")
+        .arg(Arg::with_name("no-open").long("no-open").help("仅输出本次会话地址，不启动浏览器"))
     )
     .subcommand(SubCommand::with_name("edit")
         .about("Shortcut to open the default text editor to edit config files")

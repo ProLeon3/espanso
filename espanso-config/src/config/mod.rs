@@ -34,6 +34,19 @@ mod util;
 use mockall::{automock, predicate::*};
 
 use crate::error::NonFatalErrorSet;
+
+/// 校验待保存的配置和应用匹配条件，不读取或修改用户的其他文件。
+pub fn validate_yaml(content: &str) -> Result<()> {
+    let config = parse::ParsedConfig::parse(content)?;
+    for pattern in [config.filter_class, config.filter_title, config.filter_exec]
+        .into_iter()
+        .flatten()
+    {
+        regex::Regex::new(&pattern)?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(test, automock)]
 pub trait Config: Send + Sync {
     fn id(&self) -> i32;

@@ -134,13 +134,16 @@ fn daemon_main(args: CliModuleArgs) -> i32 {
 
     spawn_worker(&paths_overrides, exit_notify.clone(), None);
 
-    ipc::initialize_and_spawn(&paths.runtime, exit_notify.clone())
+    ipc::initialize_and_spawn(&paths, exit_notify.clone())
         .expect("unable to initialize ipc server for daemon");
 
+    let mut auto_restart = config_store.default().auto_restart();
     loop {
         select! {
           recv(watcher_signal) -> _ => {
-            if !config_store.default().auto_restart() {
+            // 已关闭自动重载时仍允许从管理页面或外部编辑器重新打开它。
+            if !auto_restart && !espanso_config::config::load_store(&paths.config.join("config"))
+                .is_ok_and(|(store, _)| espanso_config::config::ConfigStore::default(&store).auto_restart()) {
               continue;
             }
 
@@ -149,11 +152,13 @@ fn daemon_main(args: CliModuleArgs) -> i32 {
             // Before killing the previous worker, we make sure there is no fatal error
             // in the configs.
             let should_restart_worker = match troubleshoot::load_config_or_troubleshoot(&paths, &paths_overrides) {
-              troubleshoot::LoadResult::Correct(_) => {
+              troubleshoot::LoadResult::Correct(result) => {
+                auto_restart = result.config_store.default().auto_restart();
                 _current_troubleshoot_guard = None;
                 true
               },
-              troubleshoot::LoadResult::Warning(_, guard) => {
+              troubleshoot::LoadResult::Warning(result, guard) => {
+                auto_restart = result.config_store.default().auto_restart();
                 _current_troubleshoot_guard = guard;
                 true
               }

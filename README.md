@@ -49,6 +49,7 @@ This is useful in many ways:
 * Expandable with **packages**
 * Built-in **package manager** for [espanso hub](https://hub.espanso.org/)
 * File based configuration
+* [中文可视化配置管理](espanso-manager/PRODUCT.md)
 * Support Regex triggers
 * Experimental Wayland support
 * Written in Rust (Fast, Reliable)

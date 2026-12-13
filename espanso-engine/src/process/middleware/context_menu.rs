@@ -34,6 +34,7 @@ const CONTEXT_ITEM_SECURE_INPUT_TRIGGER_WORKAROUND: u32 = 5;
 const CONTEXT_ITEM_OPEN_SEARCH: u32 = 6;
 const CONTEXT_ITEM_SHOW_LOGS: u32 = 7;
 const CONTEXT_ITEM_OPEN_CONFIG_FOLDER: u32 = 8;
+const CONTEXT_ITEM_OPEN_MANAGER: u32 = 9;
 
 pub struct ContextMenuMiddleware {
     is_enabled: RefCell<bool>,
@@ -79,6 +80,10 @@ impl Middleware for ContextMenuMiddleware {
                         label: "Open search bar".to_string(),
                     }),
                     MenuItem::Separator,
+                    MenuItem::Simple(SimpleMenuItem {
+                        id: CONTEXT_ITEM_OPEN_MANAGER,
+                        label: "配置管理".to_string(),
+                    }),
                     MenuItem::Simple(SimpleMenuItem {
                         id: CONTEXT_ITEM_RELOAD,
                         label: "Reload config".to_string(),
@@ -175,7 +180,15 @@ impl Middleware for ContextMenuMiddleware {
                         ));
                         Event::caused_by(event.source_id, EventType::NOOP)
                     }
-                    9_u32..=u32::MAX => {
+                    CONTEXT_ITEM_OPEN_MANAGER => {
+                        // 与打开目录独立，保留原有的手动编辑入口。
+                        dispatch(Event::caused_by(
+                            event.source_id,
+                            EventType::ShowConfigManager,
+                        ));
+                        Event::caused_by(event.source_id, EventType::NOOP)
+                    }
+                    10_u32..=u32::MAX => {
                         // Should be unreachable, given there are no other options
                         unreachable!()
                     }
@@ -199,5 +212,42 @@ impl Middleware for ContextMenuMiddleware {
             }
             _ => event,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event::input::ContextMenuClickedEvent;
+
+    #[test]
+    fn manager_item_dispatches_separate_event() {
+        // 从实际菜单取出 ID，确保新增入口与原来的目录入口同时存在。
+        let menu = ContextMenuMiddleware::new();
+        let shown = menu.next(Event::caused_by(1, EventType::TrayIconClicked), &mut |_| {});
+        let EventType::ShowContextMenu(items) = shown.etype else {
+            panic!("未生成菜单")
+        };
+        let id = |name: &str| {
+            items
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MenuItem::Simple(item) if item.label == name => Some(item.id),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let context_item_id = id("配置管理");
+        assert_ne!(context_item_id, id("Open config folder"));
+        let mut events = vec![];
+        menu.next(
+            Event::caused_by(
+                2,
+                EventType::ContextMenuClicked(ContextMenuClickedEvent { context_item_id }),
+            ),
+            &mut |event| events.push(event.etype),
+        );
+        assert!(matches!(events.as_slice(), [EventType::ShowConfigManager]));
     }
 }

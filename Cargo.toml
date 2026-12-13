@@ -9,6 +9,7 @@ members = [
   "espanso-ipc",
   "espanso-config",
   "espanso-match",
+  "espanso-manager",
   "espanso-clipboard",
   "espanso-render",
   "espanso-info",

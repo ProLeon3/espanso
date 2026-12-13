@@ -41,8 +41,6 @@
 #pragma comment(lib, "Shell32.lib")
 #include <shellapi.h>
 
-#include <Windows.h>
-
 #include "json/json.hpp"
 using json = nlohmann::json;
 
@@ -313,6 +311,21 @@ void _insert_separator_menu(HMENU parent) {
     InsertMenu(parent, -1, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
 }
 
+// Rust 传入的是 UTF-8，不能依赖用户当前的 Windows 系统代码页。
+static std::wstring menu_label(const std::string &text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int bytes = static_cast<int>(text.size());
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), bytes, NULL, 0);
+    if (size <= 0) {
+        return {};
+    }
+    std::wstring label(size, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), bytes, &label[0], size);
+    return label;
+}
+
 void _insert_single_menu(HMENU parent, json item) {
     if (!item["label"].is_string() || !item["id"].is_number()) {
         return;
@@ -320,9 +333,7 @@ void _insert_single_menu(HMENU parent, json item) {
     std::string label = item["label"];
     uint32_t raw_id = item["id"];
 
-    // Convert to wide chars
-    std::wstring wide_label(label.length(), L'#');
-    mbstowcs(&wide_label[0], label.c_str(), label.length());
+    auto wide_label = menu_label(label);
 
     InsertMenu(parent, -1, MF_BYPOSITION | MF_STRING, raw_id,
                wide_label.c_str());
@@ -338,9 +349,7 @@ void _insert_sub_menu(HMENU parent, json items) {
             HMENU subMenu = CreatePopupMenu();
             std::string label = item["label"];
 
-            // Convert to wide chars
-            std::wstring wide_label(label.length(), L'#');
-            mbstowcs(&wide_label[0], label.c_str(), label.length());
+            auto wide_label = menu_label(label);
 
             InsertMenu(parent, -1, MF_BYPOSITION | MF_POPUP, (UINT_PTR)subMenu,
                        wide_label.c_str());

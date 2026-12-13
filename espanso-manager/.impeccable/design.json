@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 2,
+  "title": "Espanso 配置管理",
+  "extensions": {
+    "shadows": [
+      {
+        "name": "dialog",
+        "value": "0 18px 70px #0b201f33",
+        "purpose": "确认对话框"
+      },
+      {
+        "name": "toast",
+        "value": "0 5px 20px #13252323",
+        "purpose": "保存反馈"
+      }
+    ],
+    "motion": [
+      {
+        "name": "switch",
+        "value": "transform .17s ease-out",
+        "purpose": "开关位置变化"
+      }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "1150px" },
+      { "name": "single", "value": "900px" },
+      { "name": "narrow", "value": "420px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "主要操作",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "保存或创建",
+      "html": "<button class='ds-primary'>保存修改</button>",
+      "css": ".ds-primary{color:white;background:#007667;padding:8px 15px;border:0;border-radius:8px}.ds-primary:hover{background:#00584e}.ds-primary:focus-visible{outline:3px solid #008b7a;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "overview": "桌面三栏编辑，窄窗口分开显示列表和编辑器。",
+    "keyCharacteristics": ["触发词使用等宽字体", "保留原始配置", "本地离线使用"]
+  }
+}

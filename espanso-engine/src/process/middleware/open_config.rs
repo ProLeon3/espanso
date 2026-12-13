@@ -26,6 +26,7 @@ use std::process::Command;
 
 pub trait ConfigPathProvider {
     fn get_config_path(&self) -> &Path;
+    fn open_manager(&self) -> anyhow::Result<()>;
 }
 
 pub struct ConfigMiddleware<'a> {
@@ -44,6 +45,15 @@ impl Middleware for ConfigMiddleware<'_> {
     }
 
     fn next(&self, event: Event, _dispatch: &mut dyn FnMut(Event)) -> Event {
+        if matches!(event.etype, EventType::ShowConfigManager) {
+            if let Err(err) = self.provider.open_manager() {
+                error!("无法打开配置管理: {err}");
+            }
+            return Event::caused_by(event.source_id, EventType::NOOP);
+        }
+        if !matches!(event.etype, EventType::ShowConfigFolder) {
+            return event;
+        }
         let config_path = match self.provider.get_config_path().canonicalize() {
             Ok(path) => path,
             Err(err) => {
@@ -51,26 +61,23 @@ impl Middleware for ConfigMiddleware<'_> {
                 self.provider.get_config_path().to_owned()
             }
         };
-        if matches!(event.etype, EventType::ShowConfigFolder) {
-            let program: &str;
-            if env::consts::OS == "macos" {
-                program = "open";
-            } else if env::consts::OS == "windows" {
-                program = "explorer";
-            } else if env::consts::OS == "linux" {
-                program = "xdg-open";
-            } else {
-                panic!("Unsupported OS")
-            }
-
-            #[allow(unused_must_use)]
-            Command::new(program)
-                .arg(config_path)
-                .spawn()
-                .unwrap()
-                .wait();
-            return Event::caused_by(event.source_id, EventType::NOOP);
+        let program: &str;
+        if env::consts::OS == "macos" {
+            program = "open";
+        } else if env::consts::OS == "windows" {
+            program = "explorer";
+        } else if env::consts::OS == "linux" {
+            program = "xdg-open";
+        } else {
+            panic!("Unsupported OS")
         }
-        event
+
+        #[allow(unused_must_use)]
+        Command::new(program)
+            .arg(config_path)
+            .spawn()
+            .unwrap()
+            .wait();
+        Event::caused_by(event.source_id, EventType::NOOP)
     }
 }

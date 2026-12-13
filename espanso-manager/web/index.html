@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>配置管理 · Espanso</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <aside id="side" aria-label="配置导航">
+    <div class="brand"><img src="/icon.png" width="42" height="42" alt="">Espanso
+      <button class="icon mobile" id="close" aria-label="关闭导航" data-icon="close"></button>
+    </div>
+    <nav id="nav" aria-label="配置管理"></nav>
+    <div class="section">规则文件<button id="new-file" class="icon" aria-label="新建规则文件" title="新建规则文件" data-icon="plus"></button></div>
+    <nav id="files" aria-label="规则文件"></nav>
+    <footer><span data-icon="shield"></span>仅限本机访问<button id="reload" title="重新读取配置" aria-label="重新读取配置" data-icon="refresh" class="icon"></button></footer>
+  </aside>
+  <button id="shade" aria-label="收起导航" hidden></button>
+  <main>
+    <header>
+      <button id="menu" class="icon mobile" data-icon="menu" aria-label="打开导航"></button>
+      <h1 id="title">配置管理</h1>
+      <div id="tools"></div>
+    </header>
+    <div id="notice" role="alert" hidden></div>
+    <div id="workspace" aria-busy="true">
+      <div id="list"></div>
+      <section id="detail" aria-label="配置内容"><p class="empty">正在读取本机配置…</p></section>
+    </div>
+  </main>
+  <dialog id="dialog" aria-labelledby="prompt-title">
+    <form method="dialog">
+      <h2 id="prompt-title"></h2>
+      <p id="prompt-body"></p>
+      <label id="prompt-field">文件名<input id="filename" placeholder="例如 工作常用语" maxlength="100"></label>
+      <div class="actions"><button id="cancel" type="button">取消</button><button id="confirm" value="ok" class="primary">确认</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

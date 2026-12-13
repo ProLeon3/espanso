@@ -26,6 +26,25 @@ use crate::counter::StructId;
 pub(crate) mod group;
 pub mod store;
 
+/// 在内存中执行规则加载时的转换校验，不展开变量、不执行命令。
+pub fn validate_yaml(content: &str) -> anyhow::Result<()> {
+    use group::loader::yaml::{
+        parse::YAMLMatchGroup, try_convert_into_match, try_convert_into_variable,
+    };
+
+    let group = YAMLMatchGroup::parse_from_str(content)?;
+    for variable in group.global_vars.unwrap_or_default() {
+        try_convert_into_variable(variable, false)?;
+    }
+    for item in group.matches.unwrap_or_default() {
+        if let Some(pattern) = &item.regex {
+            regex::Regex::new(pattern)?;
+        }
+        try_convert_into_match(item, false)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Match {
     pub id: StructId,

@@ -83,7 +83,12 @@ pub struct ParsedConfig {
 impl ParsedConfig {
     pub fn load(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)?;
-        match yaml::YAMLConfig::parse_from_str(&content) {
+        Self::parse(&content)
+    }
+
+    // 管理页面在落盘之前与正常加载共用同一套类型检查。
+    pub(super) fn parse(content: &str) -> Result<Self> {
+        match yaml::YAMLConfig::parse_from_str(content) {
             Ok(config) => Ok(config.try_into()?),
             Err(err) => Err(ParsedConfigError::LoadFailed(err).into()),
         }

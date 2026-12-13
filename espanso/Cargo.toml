@@ -42,6 +42,7 @@ espanso-ui = { path = "../espanso-ui" }
 espanso-inject = { path = "../espanso-inject" }
 espanso-config = { path = "../espanso-config" }
 espanso-match = { path = "../espanso-match" }
+espanso-manager = { path = "../espanso-manager" }
 espanso-clipboard = { path = "../espanso-clipboard" }
 espanso-info = { path = "../espanso-info" }
 espanso-render = { path = "../espanso-render" }
