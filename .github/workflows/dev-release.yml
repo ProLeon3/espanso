@@ -1,6 +1,8 @@
 name: Dev Release
 
 on:
+  # 允许在 Actions 页面或用 `gh workflow run` 手动触发，无需再推送提交
+  workflow_dispatch:
   push:
     paths-ignore:
       - '.devcontainer/**'
