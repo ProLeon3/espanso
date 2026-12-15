@@ -40,9 +40,10 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - uses: actions/checkout@main
-      - name: Build
-        run: |
-          cargo build --release
+      # Test 必须排在 Build 之前：espanso 包含集成测试（espanso/tests），
+      # cargo test 会用测试的特性集（不含 modulo）重新生成 target/release/espanso.exe。
+      # 如果先 Build 后 Test，打包进安装包和便携包的就是不带 modulo 的版本，
+      # 执行 `espansod.exe launcher` 会直接 panic，表现为双击后没有任何反应。
       - name: Test
         run: |
           cargo test \
@@ -52,6 +53,9 @@ jobs:
             --exclude espanso-ipc \
             --no-default-features \
             --features native-tls
+      - name: Build
+        run: |
+          cargo build --release
       - name: Build resources
         shell: pwsh
         run: |
