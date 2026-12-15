@@ -499,6 +499,102 @@ span.excerpt {
     font-weight: 400;
     float: right;
 }
+.row .counter {
+    margin-left: auto;
+}
+/* 展开方式：两个选项并排的分段按钮，单选框本身隐藏但保留键盘操作。 */
+.segmented {
+    border: 0;
+    padding: 0;
+    margin: 23px 0;
+    min-width: 0;
+}
+.segmented legend {
+    padding: 0;
+    margin-bottom: 9px;
+}
+.choices {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--soft);
+}
+.choices label {
+    position: relative;
+    padding: 6px 16px;
+    border-radius: 6px;
+    font-size: 0.94rem;
+    cursor: pointer;
+}
+.choices input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+.choices label:has(input:checked) {
+    background: #fff;
+    color: var(--dark);
+    font-weight: 600;
+    box-shadow: 0 1px 3px #0b201f26;
+}
+.choices label:has(input:focus-visible) {
+    outline: 3px solid #008b7a;
+    outline-offset: 1px;
+}
+.segmented small {
+    display: block;
+    margin-top: 8px;
+}
+.slots {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.slot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+}
+.slot-row + .slot-row {
+    border-top: 1px solid var(--line);
+}
+.slot-row code {
+    color: var(--dark);
+    overflow-wrap: anywhere;
+}
+.slots > p {
+    padding: 10px 14px;
+    font-size: 0.9rem;
+}
+.field-error {
+    color: var(--red);
+}
+.slot-row + .field-error,
+.field-error + .field-error {
+    border-top: 1px solid var(--line);
+}
+/* 预览中待填写的字段。 */
+mark.slot {
+    color: var(--dark);
+    background: #fff;
+    border: 1px dashed #7fbfb0;
+    border-radius: 4px;
+    padding: 0 5px;
+}
+.tag {
+    margin-left: auto;
+    flex: none;
+    font-size: 0.79rem;
+    color: var(--dark);
+    background: var(--mint);
+    padding: 0 7px;
+    border-radius: 4px;
+}
 .trigger-inputs {
     display: grid;
     gap: 9px;

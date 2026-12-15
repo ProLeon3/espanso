@@ -58,6 +58,38 @@ function selectBox(options, value) {
     return node;
 }
 
+// 与后端 Rust 正则的 \w 一致：字母、组合符号、数字和连接符，因此可以用中文名称。
+const fieldName = /^[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}]+$/u;
+// 表单窗口把同一行内的 [[...]] 当作输入框。
+const fieldTag = /\[\[(.*?)\]\]/gu;
+
+// 按出现顺序列出表单模板中的字段，重复的只算一个；名称无效的写法单独返回用于提示。
+// 只用于页面提示，保存时以后端校验为准。
+function formFields(text) {
+    const names = [];
+    const invalid = [];
+    for (const [tag, name] of text.matchAll(fieldTag)) {
+        if (!fieldName.test(name)) invalid.push(tag);
+        else if (!names.includes(name)) names.push(name);
+    }
+    return { names, invalid };
+}
+
+// 预览中把字段显示成待填写的占位块，其余部分保持纯文本。
+function withSlots(text) {
+    const nodes = [];
+    let last = 0;
+    for (const match of text.matchAll(fieldTag)) {
+        nodes.push(text.slice(last, match.index));
+        nodes.push(
+            fieldName.test(match[1]) ? el("mark", "slot", match[1]) : match[0],
+        );
+        last = match.index + match[0].length;
+    }
+    nodes.push(text.slice(last));
+    return nodes;
+}
+
 function field(title, control, hint) {
     const label = el("label", "field");
     label.append(el("span", "label", title), control);
@@ -499,6 +531,7 @@ function renderPhrases() {
             );
             if (row.triggers.length > 1)
                 line.append(el("small", "", `+${row.triggers.length - 1}`));
+            if (row.form) line.append(el("small", "tag", "表单"));
             if (!row.editable) {
                 const lock = el("small", "locked", "只读");
                 lock.prepend(icon("lock"));
@@ -632,30 +665,145 @@ function phraseEditor(row, files) {
         return input;
     }
     (row.triggers || [""]).forEach(addTrigger);
+    // 展开方式：固定文本直接替换；填写表单先弹出窗口，填好 [[名称]] 处的内容再替换。
+    let kind = row.form ? "form" : "text";
+    // 勾选过的多行字段。字段暂时从模板中删掉再加回来时，保留原来的选择。
+    const multiline = new Set(row.form?.multiline || []);
+    const kinds = el("fieldset", "segmented");
+    const choices = el("div", "choices");
+    for (const [value, label] of [
+        ["text", "固定文本"],
+        ["form", "填写表单"],
+    ]) {
+        const option = el("label");
+        const radio = el("input");
+        radio.type = "radio";
+        radio.name = "kind";
+        radio.value = value;
+        radio.checked = kind === value;
+        radio.onchange = () => {
+            kind = value;
+            update();
+        };
+        option.append(radio, label);
+        choices.append(option);
+    }
+    const kindHint = el("small");
+    kinds.append(el("legend", "label", "展开方式"), choices, kindHint);
+
     const replace = el("textarea");
+    replace.id = "content";
     replace.required = true;
-    replace.placeholder = "输入要展开的文字，支持多行";
     replace.value = row.replace || "";
     replace.rows = 6;
     const counter = el("small", "counter");
     counter.setAttribute("aria-hidden", "true");
+    const contentTitle = el("label", "label");
+    contentTitle.htmlFor = replace.id;
+    // 插入 [[名称]] 并选中名称，方便直接输入。选中的文字本身是有效名称时直接用作字段名。
+    const insert = button("插入字段", "plus", "link", () => {
+        const { selectionStart: start, selectionEnd: end } = replace;
+        const picked = replace.value.slice(start, end);
+        const name = fieldName.test(picked) ? picked : "名称";
+        replace.setRangeText(`[[${name}]]`, start, end, "end");
+        replace.focus();
+        replace.setSelectionRange(start + 2, start + 2 + name.length);
+        update();
+        form.oninput();
+    });
+    const contentHead = el("div", "row");
+    contentHead.append(contentTitle, counter, insert);
+    const syntax = el(
+        "small",
+        "",
+        "用 [[名称]] 标出要填写的位置，名称只能包含文字、数字和下划线。",
+    );
+    const content = el("div", "field");
+    content.append(contentHead, replace, syntax);
+
+    // 表单字段列表：每个字段可以选择单行或多行输入框。
+    const slots = el("div", "slots");
+    slots.setAttribute("aria-live", "polite");
+    const slotsBox = el("div", "field");
+    slotsBox.append(
+        el("span", "label", "表单字段"),
+        slots,
+        el(
+            "small",
+            "",
+            "单行字段按回车提交；多行字段可以换行，按 Ctrl+Enter 提交。",
+        ),
+    );
+    let shownSlots = "";
+    function renderSlots({ names, invalid }) {
+        // 字段没有变化时不重建列表，避免打断复选框的焦点。
+        const key = JSON.stringify([names, invalid]);
+        if (key === shownSlots) return;
+        shownSlots = key;
+        slots.replaceChildren();
+        for (const name of names) {
+            const item = el("div", "slot-row");
+            const check = el("input");
+            check.type = "checkbox";
+            check.checked = multiline.has(name);
+            check.setAttribute("aria-label", `字段 ${name} 使用多行输入`);
+            check.onchange = () => {
+                if (check.checked) multiline.add(name);
+                else multiline.delete(name);
+            };
+            const toggle = el("label", "follow");
+            toggle.append(check, "多行输入");
+            item.append(el("code", "", name), toggle);
+            slots.append(item);
+        }
+        if (!names.length && !invalid.length)
+            slots.append(
+                el(
+                    "p",
+                    "muted",
+                    "还没有字段。点「插入字段」，或直接输入 [[名称]]。",
+                ),
+            );
+        for (const tag of invalid)
+            slots.append(
+                el(
+                    "p",
+                    "field-error",
+                    `${tag} 不是有效的字段，名称只能包含文字、数字和下划线。`,
+                ),
+            );
+    }
+
     const preview = el("div", "preview");
     const previewTitle = el("h3", "", "展开预览");
     const output = el("div", "output");
     preview.append(previewTitle, output);
     function update() {
+        const isForm = kind === "form";
+        const fields = formFields(replace.value);
         counter.textContent = `${Array.from(replace.value).length} 个字符`;
+        contentTitle.textContent = isForm ? "表单模板" : "替换内容";
+        replace.placeholder = isForm
+            ? "例如：我想做的是[[想法]]。请帮我整理成需求书。"
+            : "输入要展开的文字，支持多行";
+        kindHint.textContent = isForm
+            ? "输入触发词后先弹出窗口，填写完成再替换。"
+            : "输入触发词后，直接替换为下面的文字。";
+        insert.hidden = syntax.hidden = slotsBox.hidden = !isForm;
+        if (isForm) renderSlots(fields);
+        previewTitle.textContent =
+            isForm && fields.names.length
+                ? `展开预览 · 先填写 ${fields.names.length} 个字段`
+                : "展开预览";
         const name = triggers.querySelector("input").value || "触发词";
-        output.replaceChildren(
-            el("code", "", name),
-            icon("arrow"),
-            el("span", "", replace.value || "替换内容"),
-        );
+        const text = el("span");
+        if (!replace.value) text.append(isForm ? "表单模板" : "替换内容");
+        else if (isForm) text.append(...withSlots(replace.value));
+        else text.append(replace.value);
+        output.replaceChildren(el("code", "", name), icon("arrow"), text);
     }
     replace.oninput = triggers.oninput = update;
-    const content = field("替换内容", replace);
-    content.querySelector(".label").append(counter);
-    form.append(heading, triggers, content, preview);
+    form.append(heading, triggers, kinds, content, slotsBox, preview);
     update();
     const remove = fresh
         ? null
@@ -689,6 +837,15 @@ function phraseEditor(row, files) {
                 (input) => input.value,
             );
             const index = fresh ? byPath(path).entries.length : row.index;
+            // 只提交模板中仍然存在的多行字段。
+            const spec =
+                kind === "form"
+                    ? {
+                          multiline: formFields(replace.value).names.filter(
+                              (name) => multiline.has(name),
+                          ),
+                      }
+                    : undefined;
             change(
                 path,
                 {
@@ -696,6 +853,7 @@ function phraseEditor(row, files) {
                     index: row.index,
                     triggers: words,
                     replace: replace.value,
+                    form: spec,
                 },
                 () => {
                     selected = { path, index };

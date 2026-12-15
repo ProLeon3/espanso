@@ -14,6 +14,15 @@ pub struct Document<'a> {
 
 type Patch = (Range<usize>, String);
 
+/// 短语的展开部分：普通短语写入 `replace`；表单短语写入 `form`，多行等字段选项写入 `form_fields`。
+pub struct Body<'b> {
+    pub key: &'static str,
+    pub text: &'b str,
+    pub fields: Option<Value>,
+}
+
+const FIELDS: &str = "form_fields";
+
 // JSON 字符串本身就是合法的 YAML 双引号标量，但 YAML 不允许直接写入 DEL、C1 控制符
 // 等字符，NEL 还会被当作换行折叠。统一改写成转义形式，避免粘贴来的文本保存失败。
 fn encode<T: serde::Serialize + ?Sized>(value: &T) -> Result<String> {
@@ -263,20 +272,26 @@ impl<'a> Document<'a> {
         self.finish(patches, &expected)
     }
 
-    pub fn add(&self, key: &str, trigger: Value, replace: &str) -> Result<String> {
+    pub fn add(&self, key: &str, trigger: Value, body: &Body<'_>) -> Result<String> {
         let mut expected = self.data.clone();
-        let mut item = Value::Mapping(Mapping::new());
-        item[key] = trigger;
-        item["replace"] = Value::String(replace.to_owned());
+        let mut item = Mapping::new();
+        item.insert(key.into(), trigger);
+        item.insert(body.key.into(), body.text.into());
+        if let Some(fields) = &body.fields {
+            item.insert(FIELDS.into(), fields.clone());
+        }
+        let item = Value::Mapping(item);
         let flow = encode(&item)?;
+        // 每个字段占一行，第一行带列表符号。
         let row = |indent: usize| -> Result<String> {
             let spaces = " ".repeat(indent);
-            Ok(format!(
-                "{spaces}- {key}: {}{}{spaces}  replace: {}",
-                encode(&item[key])?,
-                self.newline,
-                encode(replace)?
-            ))
+            let mut lines = vec![];
+            for (i, (name, val)) in item.as_mapping().into_iter().flatten().enumerate() {
+                let mark = if i == 0 { "- " } else { "  " };
+                let name = name.as_str().context("字段名无效")?;
+                lines.push(format!("{spaces}{mark}{name}: {}", encode(val)?));
+            }
+            Ok(lines.join(self.newline))
         };
         let patch = if let Some(list) = self.data.get("matches") {
             let pair = self.pair(self.root()?, "matches")?;
@@ -326,40 +341,133 @@ impl<'a> Document<'a> {
         self.finish(vec![patch], &expected)
     }
 
-    pub fn edit(&self, index: usize, key: &str, trigger: Value, replace: &str) -> Result<String> {
+    pub fn edit(&self, index: usize, key: &str, trigger: Value, body: &Body<'_>) -> Result<String> {
         let seq = inner(value(self.pair(self.root()?, "matches")?)?)?;
         let item = inner(*entries(seq)?.get(index).context("找不到这条短语")?)?;
         let mut expected = self.data.clone();
         let row = expected["matches"].get_mut(index).context("短语已删除")?;
         let mut patches = vec![];
-        let old_key = if row.get("trigger").is_some() {
+        let old_trigger = if row.get("trigger").is_some() {
             "trigger"
         } else {
             "triggers"
         };
-        if old_key != key {
-            let old = self.pair(item, old_key)?;
-            patches.push((
-                old.child_by_field_name("key")
-                    .context("缺少触发词")?
-                    .byte_range(),
-                key.to_owned(),
-            ));
-            row.as_mapping_mut()
-                .context("短语格式错误")?
-                .remove(old_key);
-        }
-        for (name, original, new) in [
-            (key, old_key, trigger),
-            ("replace", "replace", Value::String(replace.into())),
+        let old_body = if row.get("replace").is_some() {
+            "replace"
+        } else {
+            "form"
+        };
+        // 普通短语和表单短语互相切换时，replace 与 form 像 trigger 与 triggers 一样只改字段名。
+        for (original, name, new) in [
+            (old_trigger, key, trigger),
+            (old_body, body.key, Value::String(body.text.into())),
         ] {
+            let pair = self.pair(item, original)?;
+            if original != name {
+                patches.push((
+                    pair.child_by_field_name("key")
+                        .context("缺少字段名")?
+                        .byte_range(),
+                    name.to_owned(),
+                ));
+                row.as_mapping_mut()
+                    .context("短语格式错误")?
+                    .remove(original);
+            }
             if row.get(name) != Some(&new) {
-                let old = value(self.pair(item, original)?)?;
-                patches.push(self.patch(old, encode(&new)?)?);
+                patches.push(self.set_value(pair, encode(&new)?)?);
                 row[name] = new;
             }
         }
+        if row.get(FIELDS) != body.fields.as_ref() {
+            match (row.get(FIELDS).is_some(), &body.fields) {
+                (true, Some(fields)) => {
+                    let pair = self.pair(item, FIELDS)?;
+                    patches.push(self.set_value(pair, encode(fields)?)?);
+                }
+                (true, None) => patches.extend(self.remove_pair(item, self.pair(item, FIELDS)?)?),
+                (false, Some(fields)) => {
+                    // 新字段紧跟在表单模板后面，方便对照阅读。
+                    let anchor = self.pair(item, old_body)?;
+                    let text = format!("{FIELDS}: {}", encode(fields)?);
+                    patches.push(if item.kind() == "flow_mapping" {
+                        (anchor.end_byte()..anchor.end_byte(), format!(", {text}"))
+                    } else {
+                        let indent = " ".repeat(anchor.start_position().column);
+                        self.after(self.span(anchor).end, &format!("{indent}{text}"))
+                    });
+                }
+                (false, None) => {}
+            }
+            match &body.fields {
+                Some(fields) => row[FIELDS] = fields.clone(),
+                None => {
+                    row.as_mapping_mut().context("短语格式错误")?.remove(FIELDS);
+                }
+            }
+        }
         self.finish(patches, &expected)
+    }
+
+    // 替换字段的值。原值是另起一行的块时，新值紧跟在冒号后面。
+    fn set_value(&self, pair: Node<'_>, text: String) -> Result<Patch> {
+        let old = value(pair)?;
+        let mut patch = self.patch(old, text)?;
+        let mut cursor = pair.walk();
+        let colon = pair.children(&mut cursor).find(|n| n.kind() == ":");
+        if let Some(colon) = colon {
+            let gap = &self.source[colon.end_byte()..old.start_byte()];
+            // 中间只有空白时才合并，冒号后的注释保持原样。
+            if gap.contains('\n') && gap.trim().is_empty() {
+                patch.0.start = colon.end_byte();
+                patch.1.insert(0, ' ');
+            }
+        }
+        Ok(patch)
+    }
+
+    // 删除映射中的一个字段。独占的行整行删除；行内写法连同一个逗号一起删除。
+    fn remove_pair(&self, map: Node<'_>, pair: Node<'_>) -> Result<Vec<Patch>> {
+        let mut patch = self.patch(pair, String::new())?;
+        if map.kind() == "flow_mapping" {
+            let mut cursor = map.walk();
+            let commas: Vec<_> = map
+                .children(&mut cursor)
+                .filter(|n| n.kind() == ",")
+                .collect();
+            let position = children(map, "flow_pair")
+                .iter()
+                .position(|n| n.id() == pair.id())
+                .context("无法定位要删除的字段")?;
+            let mut patches = vec![patch];
+            // 不是第一个字段时删前面的逗号，否则删后面的逗号。
+            let comma = match position {
+                0 => commas.first(),
+                n => commas.get(n - 1),
+            };
+            if let Some(comma) = comma {
+                patches.push((comma.byte_range(), String::new()));
+            }
+            return Ok(patches);
+        }
+        let column = pair.start_position().column;
+        let line_start = patch.0.start - column;
+        let tail = self.source[patch.0.end..]
+            .split_once('\n')
+            .map(|(tail, _)| tail);
+        if self.source[line_start..patch.0.start].trim().is_empty() {
+            if patch.1.is_empty() {
+                if let Some(tail) = tail.filter(|tail| tail.trim().is_empty()) {
+                    patch.0.start = line_start;
+                    patch.0.end += tail.len() + 1;
+                }
+            } else {
+                // 字段里的注释留在原位置，与其他字段对齐。
+                let indent = patch.1.len() - patch.1.trim_start().len();
+                patch.1.drain(..indent);
+            }
+        }
+        Ok(vec![patch])
     }
 
     pub fn delete(&self, index: usize) -> Result<String> {
